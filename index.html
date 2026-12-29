@@ -371,15 +371,20 @@ function sample(){
 }
 
 /* ---------- 저장: 이 브라우저 안에만 ---------- */
-const KEY='planner-1';
+const KEY='friend-planner-v1', PREV=KEY+'-prev';
+function valid(x){return x&&typeof x==='object'&&['ev','td'].every(k=>Array.isArray(x[k]))&&['gl','dl','bk'].every(k=>x[k]==null||Array.isArray(x[k]))&&x.ev.every(e=>e&&typeof e.id==='string'&&typeof e.a==='string'&&typeof e.b==='string')&&x.td.every(t=>t&&typeof t.id==='string'&&typeof t.d==='string')}
+function fix(x){x.dl??=[];x.bk??=[];x.gl??=[];x.cat=Array.isArray(x.cat)&&x.cat.length===6?x.cat:[1,1,1,1,1,1];return x}
+
 let S=blank(), design='earth';
-try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&o.S&&Array.isArray(o.S.ev)){S=o.S;design=o.design==='dark'?'dark':'earth'}}catch(e){}
-S.dl??=[];S.bk??=[];S.gl??=[];S.td??=[];S.cat??=[1,1,1,1,1,1];
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&valid(o.S)){S=o.S;design=o.design==='dark'?'dark':'earth'}}catch(e){}
+fix(S);
 // 못 끝낸 할 일은 오늘로 넘어온다. 원래 날짜는 from에 남고, 정해 둔 시간은 지워진다
 const carry=()=>{const L=S.td.filter(t=>!t.ok&&t.d<TODAY);L.forEach(t=>{t.from??=t.d;t.d=TODAY;t.at=null});return L.length};
 carry();
 const since=t=>t.from&&t.from<t.d?`<em>${gap(t.from,t.d)===1?'어제':+t.from.slice(5,7)+'/'+ +t.from.slice(8)}부터</em>`:'';
-const save=()=>{const n=carry();if(n)setTimeout(()=>toast('못 끝낸 일이라 오늘로 넘겼어요'));try{localStorage.setItem(KEY,JSON.stringify({S,design}))}catch(e){}};
+const save=()=>{const n=carry();if(n)setTimeout(()=>toast('못 끝낸 일이라 오늘로 넘겼어요. 정해 둔 시간은 지웠어요'));try{localStorage.setItem(KEY,JSON.stringify({S,design}));return true}catch(e){setTimeout(()=>toast('저장하지 못했어요. 저장 공간이 꽉 찼거나 비공개 모드일 수 있어요. 백업 파일을 받아 두세요'),50);return false}};
+// 되살리기·모두 지우기 전에 지금 상태를 한 번 남겨 둔다
+const keepPrev=()=>{try{localStorage.setItem(PREV,JSON.stringify({at:Date.now(),S,design}));return true}catch(e){return false}};
 const nid=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 let view='week', cur=TODAY, F=null, Q={dl:'',td:'',bk:''}, listOn=false, jump=true, hr=46, lastDel=null, tt;
@@ -613,6 +618,7 @@ function settings(){
   <p class="nt2">적은 내용은 이 휴대폰(이 브라우저) 안에만 저장돼요. 휴대폰을 바꾸거나 브라우저 기록을 지우면 사라지니, 가끔 백업 파일을 받아 두세요.</p>
   <button class="line" data-a="backup">백업 파일 받기</button>
   <button class="line" data-a="restore">백업 파일로 되살리기</button>
+  ${localStorage.getItem(PREV)?'<button class="line" data-a="prev">되살리기·지우기 전으로 돌아가기</button>':''}
   <button class="line" data-a="demo">예시 일정 넣어 보기</button>
   <button class="line" data-a="wipe">${wipeArm?'한 번 더 누르면 모두 지워져요':'모두 지우기'}</button>
   <input id="f-imp" type="file" accept="application/json,.json" hidden></div>`);
@@ -665,7 +671,8 @@ const A={
   backup(){const b=new Blob([JSON.stringify({app:'planner',v:1,at:new Date().toISOString(),S,design})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`플래너_백업_${TODAY}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4e3);toast('백업 파일을 받았어요')},
   restore(){$('#f-imp').click()},
   demo(){const z=sample();if(S.ev.some(e=>e.id.startsWith('s')))return toast('예시는 이미 들어 있어요');['ev','td','gl','dl','bk'].forEach(k=>S[k].push(...z[k]));carry();cur='2027-03-17';jump=true;dlg.close();done();toast('2027년 3월에 예시를 넣었어요')},
-  wipe(){if(!wipeArm){wipeArm=true;settings();setTimeout(()=>{wipeArm=false},4e3);return}wipeArm=false;S=blank();cur=TODAY;jump=true;dlg.close();done();toast('모두 지웠어요')},
+  wipe(){if(!wipeArm){wipeArm=true;settings();setTimeout(()=>{wipeArm=false},4e3);return}wipeArm=false;if(!keepPrev())return toast('지우기 전 상태를 남기지 못해서 지우지 않았어요');S=blank();cur=TODAY;jump=true;dlg.close();if(save()){render();toast('모두 지웠어요. 설정에서 지우기 전으로 돌아갈 수 있어요')}else render()},
+  prev(){let o;try{o=JSON.parse(localStorage.getItem(PREV))}catch(e){}if(!o||!valid(o.S))return toast('돌아갈 기록이 없어요');const now={S,design};S=fix(o.S);design=o.design==='dark'?'dark':'earth';try{localStorage.setItem(PREV,JSON.stringify({at:Date.now(),...now}))}catch(e){}cur=TODAY;jump=true;dlg.close();if(save()){render();toast('전 상태로 돌아갔어요')}else render()},
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');
   if(el)return A[el.dataset.a](el.dataset.id,e,el);
@@ -680,7 +687,7 @@ dlg.addEventListener('input',e=>{const n=e.target.name;if(e.target.id==='f-q')re
   if(n==='a'&&F.all&&e.target.value){const len=F.a&&F.b?Math.max(0,gap(F.a,F.b)):0;F.b=add(e.target.value,len);$('#f-b').value=F.b}
   F[n]=e.target.value});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')root.classList.remove('open')});
-document.addEventListener('change',e=>{if(e.target.id!=='f-imp'||!e.target.files[0])return;e.target.files[0].text().then(t=>{const o=JSON.parse(t);if(!o||!o.S||!Array.isArray(o.S.ev))throw 0;S=o.S;S.dl??=[];S.bk??=[];S.gl??=[];S.td??=[];S.cat??=[1,1,1,1,1,1];if(o.design)design=o.design==='dark'?'dark':'earth';carry();cur=TODAY;jump=true;dlg.close();done();toast('백업으로 되살렸어요')}).catch(()=>toast('플래너 백업 파일이 아니에요'))});
+document.addEventListener('change',e=>{if(e.target.id!=='f-imp'||!e.target.files[0])return;const f=e.target.files[0];e.target.value='';f.text().then(t=>{const o=JSON.parse(t);if(!o||o.app!=='planner'||o.v!==1||!valid(o.S))throw 0;if(!keepPrev())return toast('지금 기록을 남기지 못해서 되살리지 않았어요');S=fix(o.S);design=o.design==='dark'?'dark':'earth';cur=TODAY;jump=true;dlg.close();if(save()){render();toast(`${o.at?o.at.slice(0,10)+' ':''}백업으로 되살렸어요. 설정에서 되살리기 전으로 돌아갈 수 있어요`)}else render()}).catch(()=>toast('플래너 백업 파일이 아니에요'))});
 // 시계: 1분마다 지금 시각 선을 옮기고, 날이 바뀌면 못 끝낸 일을 오늘로 넘긴다
 const live=()=>{const d0=TODAY,n0=NOW;clock();if(TODAY!==d0){if(cur===d0)cur=TODAY;save()}if(TODAY!==d0||NOW!==n0){if(!dlg.open)render()}};
 setInterval(live,30e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden)live()});
